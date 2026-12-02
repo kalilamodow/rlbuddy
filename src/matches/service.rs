@@ -6,7 +6,7 @@ use crate::common::{ReadWriteStateHandle, ReadonlyStateHandle};
 use crate::core::app::Service;
 use crate::matches::StrippedMatchInfo;
 use crate::matches::apis::{
-    AvatarAPI, EpicIdAPI, new_avatar_api, new_epic_id_api, new_name_api, new_rank_api,
+    AvatarAPI, EpicIdAPI, new_avatar_api, new_epic_id_api, new_name_api, new_rank_api, wake_up_api,
 };
 use crate::rocket_league::{Playlist, Team};
 use crate::stats_api::{RLEvent, StatsApi, TeamScores};
@@ -104,6 +104,9 @@ impl MatchesService {
         while let Some(event) = self.stats_api.try_recv() {
             let mut state = self.state.write();
             match *event {
+                RLEvent::MatchCreated(_) => {
+                    wake_up_api();
+                }
                 RLEvent::MatchOver(winner) => {
                     if let Some(current_match) = state.current_match.as_mut() {
                         if current_match.players.len() <= 1 {
