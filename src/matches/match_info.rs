@@ -189,7 +189,8 @@ impl MatchInfo {
     pub fn uncensor_names(&mut self, api: &NameAPI) {
         self.on_each_player(
             |p| p.uncensor_with(api),
-            MatchPlayer::display_name_is_censored,
+            // there are name changers on epic now so we might need to uncensor that
+            |p| p.display_name_is_censored() || matches!(p.platform, Platform::Epic),
         );
     }
 
