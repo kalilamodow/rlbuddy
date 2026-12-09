@@ -154,7 +154,7 @@ impl MapDownloaderWidget {
                     ),
                     // the zip link
                     (
-                        "<a class=\"relative inline-flex items-center gap-2 rounded-l-md border border-blue-600 border-r-0 bg-blue-600 px-4 py-2 font-medium whitespace-nowrap text-white hover:bg-blue-700\" href=\"",
+                        "target=\"_blank\" title=\"Download ZIP file\" href=\"",
                         "\"",
                     ),
                 ],
