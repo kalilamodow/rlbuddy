@@ -45,12 +45,15 @@ where
                 ui.add_space(2.0);
 
                 if let Some(description) = self.description {
-                    if self.big || description.len() < 80 {
-                        ui.label(description);
+                    let max_length = if self.big { 180 } else { 80 };
+                    let show_text = if description.len() < max_length {
+                        description
                     } else {
-                        ui.label(format!("{}...", description[..80].trim_end()))
-                            .on_hover_text(description);
-                    }
+                        description[..max_length].trim_end()
+                    };
+
+                    ui.label(format!("{}...", show_text))
+                        .on_hover_text(description);
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
