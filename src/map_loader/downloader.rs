@@ -29,7 +29,7 @@ impl DownloadProgressState {
 
 #[derive(Debug, Clone)]
 struct MapSearchResult {
-    pub id: u16,
+    pub id: String,
     pub title: String,
     pub author: String,
     pub description: String,
@@ -90,36 +90,28 @@ impl MapDownloaderWidget {
 
         thread::spawn(move || {
             let response = ureq::get(format!(
-                "https://bakkesplugins.com/maps?search={search_text_urlencoded}",
+                "https://modifyapp.com/rocket-league/search?q={search_text_urlencoded}&type=map&sort=popular",
             ))
             .call()
             .unwrap();
 
             let response = response.into_body().read_to_string().unwrap();
-            let parsed = parse_bakkesplugins_response(&response);
+            let parsed = parse_search_response(&response);
 
             let mut results = results_handle.lock().unwrap();
             *results = Some(parsed);
         });
     }
 
-    fn download(&self, id: u16) {
-        let results_guard = self.results.lock().unwrap();
-        let Some(results) = results_guard.as_ref() else {
-            eprintln!("downloading from not loaded list");
-            return;
-        };
-
-        let Some(map_to_download) = results.iter().find(|m| m.id == id).cloned() else {
-            eprintln!("no loaded map found with id {id}");
-            return;
-        };
-
+    fn download(&self, map_to_download: MapSearchResult) {
         let currently_downloading_handle = self.currently_downloading.clone();
         {
             let mut currently_downloading = currently_downloading_handle.lock().unwrap();
-            *currently_downloading =
-                Some((map_to_download, DownloadProgressState::FetchingInfo, 0.0));
+            *currently_downloading = Some((
+                map_to_download.clone(),
+                DownloadProgressState::FetchingInfo,
+                0.0,
+            ));
         }
         let command_sender = self.service_command_sender.clone();
 
@@ -135,32 +127,30 @@ impl MapDownloaderWidget {
             update_progress(DownloadProgressState::FetchingInfo, 0.1);
 
             // first we have to get the url to the zip file from the map information page
-            let map_info_response = ureq::get(format!("https://bakkesplugins.com/maps/{id}"))
-                .call()
-                .unwrap()
-                .into_body()
-                .read_to_string()
-                .unwrap();
+            let map_info_response = ureq::get(format!(
+                "https://modifyapp.com/rocket-league/maps/{}",
+                map_to_download.id
+            ))
+            .call()
+            .unwrap()
+            .into_body()
+            .read_to_string()
+            .unwrap();
 
             update_progress(DownloadProgressState::FetchingInfo, 0.25);
 
             let parsed = search_parse(
                 &map_info_response,
                 [
-                    // preview image url
-                    (
-                        "position:absolute;height:100%;width:100%;left:0;top:0;right:0;bottom:0;color:transparent\" src=\"",
-                        "\"",
-                    ),
                     // the zip link
                     (
-                        "target=\"_blank\" title=\"Download ZIP file\" href=\"",
-                        "\"",
+                        "<div class=\"space-y-2\"><a href=\"/api/v2/files/",
+                        "/download\"",
                     ),
                 ],
             );
 
-            let Some([image_url, zip_url]) = parsed.first() else {
+            let Some([file_download_id]) = parsed.first() else {
                 eprintln!("Could not find urls");
                 let mut currently_downloading = currently_downloading_handle.lock().unwrap();
                 *currently_downloading = None;
@@ -168,10 +158,13 @@ impl MapDownloaderWidget {
             };
 
             // then we can actually download it
-            let archive_bytes = download_with_progress::<65_535>(zip_url, |p| {
-                update_progress(DownloadProgressState::DownloadingZip, p);
-            });
-            let image_bytes = download_with_progress::<4_096>(image_url, |p| {
+            let archive_bytes = download_with_progress::<65_535>(
+                &format!("https://modifyapp.com/api/v2/files/{file_download_id}/download"),
+                |p| {
+                    update_progress(DownloadProgressState::DownloadingZip, p);
+                },
+            );
+            let image_bytes = download_with_progress::<4_096>(&map_to_download.image_url, |p| {
                 update_progress(DownloadProgressState::DownloadingImage, p);
             });
 
@@ -230,7 +223,7 @@ impl egui::Widget for &mut MapDownloaderWidget {
                 }
             });
 
-            let mut map_to_download: Option<u16> = None;
+            let mut map_to_download: Option<MapSearchResult> = None;
             {
                 let mut results_guard = self.results.lock().unwrap();
 
@@ -247,7 +240,7 @@ impl egui::Widget for &mut MapDownloaderWidget {
                     for result in results {
                         ui.add_space(4.0);
                         if result.render(ui, None) {
-                            map_to_download = Some(result.id);
+                            map_to_download = Some(result.clone());
                         }
                     }
                 } else {
@@ -307,44 +300,37 @@ fn search_parse<'a, const N_RULES: usize>(
     output
 }
 
-fn parse_bakkesplugins_response(response: &str) -> Vec<MapSearchResult> {
+fn parse_search_response(response: &str) -> Vec<MapSearchResult> {
     let result = search_parse(
         response,
         [
             // map id
-            ("<a href=\"/maps/", "\""),
+            ("href=\"/rocket-league/maps/", "\""),
             // image
-            (
-                "olute;height:100%;width:100%;left:0;top:0;right:0;bottom:0;color:transparent\" src=\"",
-                "\"",
-            ),
+            ("<img src=\"", "\""),
             // title
-            (
-                "<h2 class=\"mb-3 line-clamp-2 text-lg font-semibold text-gray-900 transition group-hover:text-blue-600\">",
-                "</h2>",
-            ),
+            ("font-semibold sm:text-base sm:leading-[22px]\">", "</h3>"),
             // author
-            (
-                "<span class=\"truncate text-sm font-medium\" title=\"",
-                "\"",
-            ),
+            ("<span class=\"truncate\">", "</span>"),
             // description
             (
-                "<p class=\"mb-3 line-clamp-3 text-sm leading-relaxed text-gray-600\">",
+                "<p class=\"mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted max-sm:hidden\">",
                 "</p>",
             ),
         ],
     );
 
+    eprintln!("{result:#?}");
+
     result
-        .iter()
+        .into_iter()
         .filter_map(|result| {
             Some(MapSearchResult {
-                id: result[0].parse().ok()?,
-                title: result[2].to_owned(),
-                author: result[3].to_owned(),
-                description: result[4].split('\n').next().unwrap_or_default().to_owned(),
-                image_url: result[1].to_owned(),
+                id: result[0].to_string(),
+                title: result[2].to_string(),
+                author: result[3].to_string(),
+                description: result[4].to_string(),
+                image_url: result[1].to_string(),
             })
         })
         .collect()
