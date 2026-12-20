@@ -52,8 +52,9 @@ impl MatchNotificatorService {
 
     pub fn update(&mut self) {
         let matches_state = self.matches_handle.read();
+        let settings_state = self.settings_handle.read();
 
-        if self.settings_handle.read().training_only
+        if settings_state.training_only
             && matches_state
                 .current_match
                 .as_ref()
@@ -68,16 +69,20 @@ impl MatchNotificatorService {
                     ball_speed,
                     release_speed,
                     is_ours,
-                } if *is_ours => self.toasts.send(Toast::new(format!(
-                    "Nice shot! {ball_speed}km/h\nRelease: {release_speed}km/h"
-                ))),
+                } if *is_ours && !settings_state.disable_goal_speed => {
+                    self.toasts.send(Toast::new(format!(
+                        "Nice shot! {ball_speed}km/h\nRelease: {release_speed}km/h"
+                    )))
+                }
                 RLEvent::CrossbarHit {
                     impact_speed,
                     release_speed,
                     is_ours,
-                } if *is_ours => self.toasts.send(Toast::new(format!(
-                    "Close one! {impact_speed}km/h\nRelease: {release_speed}km/h"
-                ))),
+                } if *is_ours && !settings_state.disable_crossbar_hit_speed => {
+                    self.toasts.send(Toast::new(format!(
+                        "Close one! {impact_speed}km/h\nRelease: {release_speed}km/h"
+                    )))
+                }
                 _ => {}
             }
         }
