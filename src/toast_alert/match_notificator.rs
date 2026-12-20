@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use crate::common::savedata::{load_service_config, save_service_config};
 use crate::core::app::{Panel, Service, ServiceWithUi};
 use crate::matches::MatchesService;
@@ -14,6 +16,7 @@ use crate::{
 };
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use time::Duration;
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct MatchNotificatorSettings {
@@ -28,6 +31,9 @@ pub struct MatchNotificatorService {
     matches_handle: ReadonlyStateHandle<MatchesServiceState>,
     stats_api: EventReceiver<RLEvent>,
     toasts: Sender<Toast>,
+
+    // prevents a billion showing up when it rolls on the crossbar for example
+    last_shown_crossbar_notification: Instant,
 }
 
 const DATA_ID: &str = "match_notifications_settings";
@@ -43,6 +49,7 @@ impl MatchNotificatorService {
             matches_handle: matches.state_handle(),
             stats_api: stats_api.subscribe(),
             toasts: toasts.sender(),
+            last_shown_crossbar_notification: Instant::now(),
         }
     }
 
@@ -72,16 +79,21 @@ impl MatchNotificatorService {
                 } if *is_ours && !settings_state.disable_goal_speed => {
                     self.toasts.send(Toast::new(format!(
                         "Nice shot! {ball_speed}km/h\nRelease: {release_speed}km/h"
-                    )))
+                    )));
                 }
                 RLEvent::CrossbarHit {
                     impact_speed,
                     release_speed,
                     is_ours,
-                } if *is_ours && !settings_state.disable_crossbar_hit_speed => {
+                } if *is_ours
+                    && !settings_state.disable_crossbar_hit_speed
+                    && self.last_shown_crossbar_notification.elapsed()
+                        > Duration::milliseconds(250) =>
+                {
                     self.toasts.send(Toast::new(format!(
                         "Close one! {impact_speed}km/h\nRelease: {release_speed}km/h"
-                    )))
+                    )));
+                    self.last_shown_crossbar_notification = Instant::now();
                 }
                 _ => {}
             }
